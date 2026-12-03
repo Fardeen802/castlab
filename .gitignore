@@ -1,0 +1,17 @@
+# Local dependencies and generated files
+backend/.deps/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+
+# Local image datasets
+dataset_casting/
+data/
+
+# Local environment configuration
+.env
+.env.*
+!.env.example
