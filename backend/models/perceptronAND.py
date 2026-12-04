@@ -1,44 +1,33 @@
-# AND gate training data
-data = [
-    ([0, 0], 0),
-    ([0, 1], 0),
-    ([1, 0], 0),
-    ([1, 1], 1)
-]
+"""AND gate learned with the perceptron update rule."""
+DATA = [((0, 0), 0), ((0, 1), 0), ((1, 0), 0), ((1, 1), 1)]
 
 
-weights = [0.0, 0.0]
-bias = 0.0
-learning_rate = 0.1
-
-for epoch in range(100):
-    mistakes = 0
-
-    for inputs, target in data:
-        weighted_sum = (
-            inputs[0] * weights[0]
-            + inputs[1] * weights[1]
-            + bias
-        )
-
-        prediction = 1 if weighted_sum >= 0 else 0
-        error = target - prediction
+def predict(x, w, b):
+    return int(w[0] * x[0] + w[1] * x[1] + b >= 0)
 
 
-        for i in range(2):
-            weights[i] += learning_rate * error * inputs[i]
+def train(data=DATA, lr=0.1, max_epoches=100, return_history=False):
+    w, b = [0.0, 0.0], 0.0
+    history = []
+    for epoch in range(1, max_epoches + 1):
+        mistakes = 0
+        for x, target in data:
+            error = target - predict(x, w, b)
+            for i in range(2):
+                w[i] += lr * error * x[i]
+            b += lr * error
+            mistakes += int(error != 0)
+        history.append({'epoch': epoch, 'mistakes': mistakes})
+        if mistakes == 0:
+            break
+    return (w, b, history) if return_history else (w, b)
 
-        bias += learning_rate * error
 
-        if error != 0:
-            mistakes += 1
-
-    if mistakes == 0:
-        break
+def main():
+    w, b = train()
+    for x, _ in DATA:
+        print(f'{x[0]} AND {x[1]} = {predict(x, w, b)}')
 
 
-print("AND gate predictions:")
-for inputs, target in data:
-    weighted_sum = sum(inputs[i] * weights[i] for i in range(2)) + bias
-    prediction = 1 if weighted_sum >= 0 else 0
-    print(f"{inputs[0]} AND {inputs[1]} = {prediction}")
+if __name__ == '__main__':
+    main()

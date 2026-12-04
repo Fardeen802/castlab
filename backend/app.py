@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI()
@@ -68,3 +68,21 @@ def dataset_info():
             'classes': training.CLASSES,
             'available_train': sum(map(len, training.files('train'))),
             'validation_images': sum(map(len, training.files('test')))}
+
+
+@app.get('/api/gates/{gate}')
+def gate_result(gate: Literal['AND', 'OR', 'XOR'], a: int = Query(default=0, ge=0, le=1), b: int = Query(default=0, ge=0, le=1)):
+    from backend.models import perceptronAND, perceptronOR, XOR_Multilayer
+    history = []
+    if gate == 'XOR':
+        predict = lambda x, y: XOR_Multilayer.predict(x, y)
+        parameters = {'hidden_or': {'weights': [1, 1], 'bias': -0.5},
+                      'hidden_nand': {'weights': [-1, -1], 'bias': 1.5},
+                      'output_and': {'weights': [1, 1], 'bias': -1.5}}
+    else:
+        module = perceptronAND if gate == 'AND' else perceptronOR
+        weights, bias, history = module.train(return_history=True)
+        predict = lambda x, y: module.predict((x, y), weights, bias)
+        parameters = {'weights': weights, 'bias': bias}
+    return {'gate': gate, 'a': a, 'b': b, 'output': predict(a, b), 'parameters': parameters, 'history': history,
+            'truth_table': [{'a': x, 'b': y, 'output': predict(x, y)} for x in (0, 1) for y in (0, 1)]}

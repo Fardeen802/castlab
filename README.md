@@ -29,3 +29,18 @@ ResNet is a compact custom residual network trained from scratch, with 16- and 3
 ## Repository contents
 
 Source code, saved per-model metrics and small trained checkpoints are included. Image datasets, installed dependencies and build output are kept local. Before training on another machine, place the casting dataset at the directory shown above. Existing saved training results can be viewed without retraining.
+
+## Logic gates
+
+The sidebar includes AND, OR and XOR. Choose binary inputs to see backend predictions, the complete truth table, an output graph and network parameters. AND and OR also show mistakes per training epoch. The API imports the implementations directly from `backend/models/perceptronAND.py`, `perceptronOR.py` and `XOR_Multilayer.py`. XOR uses fixed OR/NAND hidden perceptrons and an AND output; it does not have a training curve.
+
+## Starting and stopping the app
+
+After the one-time dependency installation above, open Terminal and run:
+
+```sh
+cd /Users/fardeen/Desktop/CollegeProjects
+./run.sh
+```
+
+Keep Terminal open, then visit http://127.0.0.1:5173. Press Control+C in that terminal to stop both servers. If a port is already in use, stop the earlier app terminal before starting another copy.

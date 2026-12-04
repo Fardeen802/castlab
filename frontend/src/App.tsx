@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
 import SideBar from './components/SideBar';
 import './App.css';
+import LogicGate from './components/LogicGate';
 type Epoch = { epoch: number; loss: number; accuracy: number; validation_accuracy: number };
 type Run = { status: string; model: string | null; history: Epoch[]; error: string | null; active_model?: string | null; checkpoint_exists?: boolean; elapsed_seconds?: number };
 export default function App() {
-  const [selected, setSelected] = useState<'ANN' | 'CNN' | 'ResNet'>('ANN');
+  const [selected, setSelected] = useState<'ANN' | 'CNN' | 'ResNet' | 'AND' | 'OR' | 'XOR'>('ANN');
   const [run, setRun] = useState<Run>({ status: 'idle', model: null, history: [], error: null });
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [dataset, setDataset] = useState<{ available_train: number; validation_images: number } | null>(null);
   useEffect(() => {
+    if (selected === 'AND' || selected === 'OR' || selected === 'XOR') return;
     let active = true;
     async function refresh() {
       try {
@@ -38,6 +40,7 @@ export default function App() {
   const last = history.at(-1);
   return <div className="layout"><SideBar selected={selected} onSelect={setSelected}/><main>
     <header><span>Workspace <span className="muted"> / Model studio</span></span><span className="badge">LOCAL DATASET</span></header>
+    {selected === 'AND' || selected === 'OR' || selected === 'XOR' ? <LogicGate gate={selected}/> : <>
     <section className="page-heading"><div><p className="eyebrow">BUILD · TRAIN · EVALUATE</p><h1>Model studio</h1><p>Explore neural networks for casting defect detection.</p></div><span className="dataset-tag">◉ &nbsp; Casting images</span></section>
     <div className="model-tabs">{(['ANN', 'CNN', 'ResNet'] as const).map(m => <button className={selected === m ? 'chosen' : ''} key={m} onClick={() => setSelected(m)}>{m} model</button>)}</div>
     <section className="model-card"><div className="model-top"><div className="model-symbol">{selected === 'ANN' ? '⌘' : '▦'}</div><div><h2>{selected === 'ANN' ? 'Artificial Neural Network' : selected === 'CNN' ? 'Convolutional Neural Network' : 'Residual Neural Network'}</h2><p>{selected === 'ANN' ? 'A dense network that learns from flattened image pixels.' : selected === 'CNN' ? 'Spatial filters that learn patterns and defects in casting images.' : 'A compact ResNet with skip connections, trained from scratch.'}</p></div><span className="badge">{selected}</span></div>
@@ -47,6 +50,6 @@ export default function App() {
     {(error || run.error) && <div role="alert" className="error">{error || run.error}</div>}
     <section className="results"><div className="section-title"><h2>Training overview</h2><span className="badge">{run.model === selected ? run.status : 'idle'}</span></div><div className="progress-label"><span>Epoch {last?.epoch ?? 0} of 30</span><span>{run.model === selected ? run.elapsed_seconds ?? 0 : 0}s elapsed</span></div><progress aria-label="Training epochs completed" max={30} value={last?.epoch ?? 0}/><div className="metrics"><div><small>TRAIN ACCURACY</small><strong>{last ? `${(last.accuracy * 100).toFixed(1)}%` : '—'}</strong></div><div><small>VALIDATION ACCURACY</small><strong>{last ? `${(last.validation_accuracy * 100).toFixed(1)}%` : '—'}</strong></div><div><small>TRAINING LOSS</small><strong>{last?.loss ?? '—'}</strong></div></div>
     {!last ? <div className="empty">▥<h3>Ready when you are</h3><p>Choose a model and start training to see live epoch metrics here.</p></div> : <div className="table-wrap"><table><thead><tr><th>Epoch</th><th>Loss</th><th>Train accuracy</th><th>Validation accuracy</th></tr></thead><tbody>{[...history].reverse().map(h => <tr key={h.epoch}><td>{h.epoch}</td><td>{h.loss}</td><td>{(h.accuracy * 100).toFixed(1)}%</td><td>{(h.validation_accuracy * 100).toFixed(1)}%</td></tr>)}</tbody></table></div>}
-    </section><footer>Dataset: casting_data · Defective / OK · Saved models: backend/checkpoints</footer>
+    </section></>}<footer>Dataset: casting_data · Defective / OK · Saved models: backend/checkpoints</footer>
   </main></div>
 }
