@@ -50,10 +50,10 @@ from pydantic import BaseModel
 from typing import Literal
 
 class TrainingRequest(BaseModel):
-    model: Literal['ANN', 'CNN', 'ResNet']
+    model: Literal['ANN', 'CNN', 'ResNet', 'EfficientNet', 'ConvNet']
 
 @app.get('/api/training')
-def training_status(model: Literal['ANN', 'CNN', 'ResNet'] | None = None):
+def training_status(model: Literal['ANN', 'CNN', 'ResNet', 'EfficientNet', 'ConvNet'] | None = None):
     return training.snapshot(model)
 
 @app.post('/api/training')
@@ -84,5 +84,52 @@ def gate_result(gate: Literal['AND', 'OR', 'XOR'], a: int = Query(default=0, ge=
         weights, bias, history = module.train(return_history=True)
         predict = lambda x, y: module.predict((x, y), weights, bias)
         parameters = {'weights': weights, 'bias': bias}
-    return {'gate': gate, 'a': a, 'b': b, 'output': predict(a, b), 'parameters': parameters, 'history': history,
+    from backend.gate_visuals import visuals
+    return {'visuals': visuals(gate, a, b, parameters, predict), 'gate': gate, 'a': a, 'b': b, 'output': predict(a, b), 'parameters': parameters, 'history': history,
             'truth_table': [{'a': x, 'b': y, 'output': predict(x, y)} for x in (0, 1) for y in (0, 1)]}
+
+
+@app.get('/api/testing/models')
+def testing_models():
+    return {'models': [{'name': kind, 'trained': (training.OUTPUT / f'{kind.lower()}.pt').is_file()}
+                       for kind in training.KINDS]}
+
+
+from fastapi import Request
+from starlette.concurrency import run_in_threadpool
+
+@app.post('/api/predict')
+async def predict_image(request: Request, model: Literal['ANN', 'CNN', 'ResNet', 'EfficientNet', 'ConvNet']):
+    from backend.inference import predict
+    content = bytearray()
+    async for chunk in request.stream():
+        content.extend(chunk)
+        if len(content) > 5 * 1024 * 1024:
+            raise HTTPException(413, 'Image must be 5 MB or smaller.')
+    return await run_in_threadpool(predict, model, bytes(content))
+
+
+from backend import temperature
+
+class TemperatureRequest(BaseModel):
+    model: Literal['SimpleRNN', 'LSTM', 'GRU']
+
+@app.get('/api/temperature')
+def temperature_status(model: Literal['SimpleRNN', 'LSTM', 'GRU']):
+    try:
+        return temperature.status(model)
+    except (OSError, ValueError, KeyError) as exc:
+        raise HTTPException(400, f'Cannot read temperatureDATASET.csv: {exc}') from exc
+
+@app.post('/api/temperature/train')
+def train_temperature(request: TemperatureRequest):
+    if not temperature.start(request.model):
+        raise HTTPException(409, 'A temperature model is already training.')
+    return temperature.status(request.model)
+
+@app.post('/api/temperature/predict')
+def forecast_temperature(request: TemperatureRequest):
+    try:
+        return temperature.forecast(request.model)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(409, str(exc)) from exc

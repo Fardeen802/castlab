@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import PerceptronGraph from './PerceptronGraph';
+import type { GateVisuals } from './PerceptronGraph';
 export type Gate = 'AND' | 'OR' | 'XOR';
-type Result = { gate: Gate; a: number; b: number; output: number; parameters: Record<string, unknown>; history: { epoch: number; mistakes: number }[]; truth_table: { a: number; b: number; output: number }[] };
+type Result = { visuals: GateVisuals; gate: Gate; a: number; b: number; output: number; parameters: Record<string, unknown>; history: { epoch: number; mistakes: number }[]; truth_table: { a: number; b: number; output: number }[] };
 export default function LogicGate({ gate }: { gate: Gate }) {
   const [a, setA] = useState(0);
   const [b, setB] = useState(0);
@@ -23,6 +25,7 @@ export default function LogicGate({ gate }: { gate: Gate }) {
       <div className="gate-controls"><label>Input A<select value={a} onChange={e => setA(Number(e.target.value))}><option value={0}>0</option><option value={1}>1</option></select></label><span>{gate}</span><label>Input B<select value={b} onChange={e => setB(Number(e.target.value))}><option value={0}>0</option><option value={1}>1</option></select></label><span>=</span><div className="gate-output" aria-live="polite">{error ? '—' : current?.output ?? '…'}</div></div>
       {error && <div className="error" role="alert">{error}</div>}
     </section>
+    {current && <PerceptronGraph gate={gate} data={current.visuals} rows={current.truth_table} a={a} b={b}/>}
     <section className="results"><h2>Truth table</h2><table><thead><tr><th>Input A</th><th>Input B</th><th>{gate} output</th></tr></thead><tbody>{current?.truth_table.map(row => <tr className={row.a === a && row.b === b ? 'gate-selected' : ''} key={`${row.a}${row.b}`}><td>{row.a}</td><td>{row.b}</td><td>{row.output}</td></tr>)}</tbody></table></section>
     {current && <section className="results"><h2>Output graph</h2><p>Each bar shows the model’s prediction for one input pair.</p>
       <svg className="gate-chart" viewBox="0 0 520 210" role="img" aria-label={`${gate} output graph: ${current.truth_table.map(row => `${row.a}${row.b} gives ${row.output}`).join(', ')}`}>
