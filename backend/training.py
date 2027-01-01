@@ -1,9 +1,9 @@
 """Local casting-image training; validation uses the separate test folder."""
 from pathlib import Path
-import json
 import random
 import threading
 import time
+from backend.run_metadata import new_run, timestamp
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'dataset_casting/casting_data/casting_data'
@@ -12,27 +12,23 @@ state = {'status': 'idle', 'history': [], 'model': None, 'error': None}
 lock = threading.Lock()
 
 
-OUTPUT = ROOT / 'backend/checkpoints'
-KINDS = ('ANN', 'CNN', 'ResNet', 'EfficientNet', 'ConvNet')
+models = {}
+reports = {}
+KINDS = ('ANN', 'CNN', 'ResNet', 'EfficientNet', 'ConvNeXt', 'ViT')
 
 
-def saved_result(kind):
-    path = OUTPUT / f'{kind.lower()}.json'
-    if path.exists():
-        with path.open() as file:
-            return json.load(file)
-    return {'status': 'idle', 'history': [], 'model': kind, 'error': None,
-            'checkpoint_exists': (OUTPUT / f'{kind.lower()}.pt').exists()}
+def trained_model(kind):
+    with lock:
+        return models.get(kind)
 
 
 def snapshot(kind=None):
     with lock:
-        active_model = state['model'] if state['status'] == 'training' else None
-        if kind is None or state['model'] == kind:
-            result = {**state, 'history': list(state['history'])}
-        else:
-            result = saved_result(kind)
-        return {**result, 'active_model': active_model}
+        active = state['model'] if state['status'] == 'training' else None
+        result = state if kind is None or kind == state['model'] else reports.get(kind)
+        if result is None:
+            result = dict(model=kind, status='idle', history=[], error=None)
+        return {**result, 'history': list(result['history']), 'active_model': active}
 
 
 def files(split):
@@ -46,8 +42,12 @@ def train(kind):
         import numpy as np
         from torch import nn
         torch.set_num_threads(2)
-        torch.manual_seed(42)
-        rng = random.Random(42)
+        with lock:
+            if state.get('seed') is None:
+                state.update(new_run())
+            seed = state['seed']
+        torch.manual_seed(seed)
+        rng = random.Random(seed)
         groups = files('train')
         if any(len(group) < 500 for group in groups):
             raise ValueError('Need at least 500 training images per class.')
@@ -66,7 +66,7 @@ def train(kind):
         vx, vy = tensors(validation)
         from backend.networks import create_model
         model = create_model(kind)
-        transfer = kind == 'EfficientNet'
+        transfer = kind in ('EfficientNet', 'ConvNeXt')
         started = time.time()
         if transfer:
             # The frozen backbone always stays in eval mode; cache features once.
@@ -79,7 +79,7 @@ def train(kind):
             predictor = model
         learning_rate = .003 if transfer else .001
         optimizer = torch.optim.Adam((p for p in predictor.parameters() if p.requires_grad), lr=learning_rate)
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=30) if kind in ('EfficientNet', 'ConvNet') else None
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=30) if kind in ('EfficientNet', 'ConvNeXt') else None
         criterion = nn.CrossEntropyLoss()
         for epoch in range(1, 31):
             predictor.train()
@@ -93,21 +93,25 @@ def train(kind):
                 total_loss += loss.item() * len(idx)
                 correct += (logits.argmax(1) == y[idx]).sum().item()
             predictor.eval()
+            val_correct, val_loss_sum = 0, 0.
             with torch.no_grad():
-                val_correct = sum((predictor(vx[i:i+64]).argmax(1) == vy[i:i+64]).sum().item() for i in range(0, len(vy), 64))
+                for i in range(0, len(vy), 64):
+                    val_logits = predictor(vx[i:i+64])
+                    val_correct += (val_logits.argmax(1) == vy[i:i+64]).sum().item()
+                    val_loss_sum += nn.functional.cross_entropy(val_logits, vy[i:i+64], reduction='sum').item()
             if scheduler is not None:
                 scheduler.step()
             with lock:
-                state['history'].append({'epoch': epoch, 'loss': round(total_loss / 1000, 4), 'accuracy': round(correct / 1000, 4), 'validation_accuracy': round(val_correct / len(vy), 4)})
+                state['history'].append({'epoch': epoch, 'loss': round(total_loss / 1000, 4), 'accuracy': round(correct / 1000, 4), 'validation_accuracy': round(val_correct / len(vy), 4), 'validation_loss': round(val_loss_sum / len(vy), 4)})
                 state['elapsed_seconds'] = round(time.time() - started, 1)
-        OUTPUT.mkdir(exist_ok=True)
-        torch.save({'state_dict': model.state_dict(), 'model': kind, 'classes': CLASSES, 'image_size': 64, 'training_images': 1000, 'epochs': 30, 'pretrained': transfer, 'history': list(state['history'])}, OUTPUT / f'{kind.lower()}.pt')
+        model.eval()
+        model.zero_grad(set_to_none=True)
+        evaluation = dict(model=kind, accuracy=val_correct/len(vy), loss=val_loss_sum/len(vy),
+                          images=len(vy), correct=val_correct, evaluated_at=timestamp())
         with lock:
-            state['status'] = 'completed'
-            result = {**state, 'history': list(state['history'])}
-            temporary = OUTPUT / f'{kind.lower()}.json.tmp'
-            temporary.write_text(json.dumps(result, indent=2))
-            temporary.replace(OUTPUT / f'{kind.lower()}.json')
+            models[kind] = model
+            state.update(status='completed', completed_at=timestamp(), evaluation=evaluation)
+            reports[kind] = state.copy()
     except Exception as exc:
         with lock:
             state.update(status='failed', error=str(exc))
@@ -119,6 +123,10 @@ def start(kind):
     with lock:
         if state['status'] == 'training':
             return False
-        state.update(status='training', history=[], model=kind, error=None, elapsed_seconds=0)
+        metadata = new_run(state.get('seed'))
+        models.pop(kind, None)
+        reports.pop(kind, None)
+        state.clear()
+        state.update(status='training', history=[], model=kind, error=None, elapsed_seconds=0, **metadata)
     threading.Thread(target=train, args=(kind,), daemon=True).start()
     return True

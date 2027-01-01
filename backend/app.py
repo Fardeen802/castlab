@@ -50,10 +50,10 @@ from pydantic import BaseModel
 from typing import Literal
 
 class TrainingRequest(BaseModel):
-    model: Literal['ANN', 'CNN', 'ResNet', 'EfficientNet', 'ConvNet']
+    model: Literal['ANN', 'CNN', 'ResNet', 'EfficientNet', 'ConvNeXt', 'ViT']
 
 @app.get('/api/training')
-def training_status(model: Literal['ANN', 'CNN', 'ResNet', 'EfficientNet', 'ConvNet'] | None = None):
+def training_status(model: Literal['ANN', 'CNN', 'ResNet', 'EfficientNet', 'ConvNeXt', 'ViT'] | None = None):
     return training.snapshot(model)
 
 @app.post('/api/training')
@@ -75,10 +75,7 @@ def gate_result(gate: Literal['AND', 'OR', 'XOR'], a: int = Query(default=0, ge=
     from backend.models import perceptronAND, perceptronOR, XOR_Multilayer
     history = []
     if gate == 'XOR':
-        predict = lambda x, y: XOR_Multilayer.predict(x, y)
-        parameters = {'hidden_or': {'weights': [1, 1], 'bias': -0.5},
-                      'hidden_nand': {'weights': [-1, -1], 'bias': 1.5},
-                      'output_and': {'weights': [1, 1], 'bias': -1.5}}
+        predict, parameters, history = XOR_Multilayer.train()
     else:
         module = perceptronAND if gate == 'AND' else perceptronOR
         weights, bias, history = module.train(return_history=True)
@@ -91,7 +88,7 @@ def gate_result(gate: Literal['AND', 'OR', 'XOR'], a: int = Query(default=0, ge=
 
 @app.get('/api/testing/models')
 def testing_models():
-    return {'models': [{'name': kind, 'trained': (training.OUTPUT / f'{kind.lower()}.pt').is_file()}
+    return {'models': [{'name': kind, 'trained': training.trained_model(kind) is not None}
                        for kind in training.KINDS]}
 
 
@@ -99,7 +96,7 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 @app.post('/api/predict')
-async def predict_image(request: Request, model: Literal['ANN', 'CNN', 'ResNet', 'EfficientNet', 'ConvNet']):
+async def predict_image(request: Request, model: Literal['ANN', 'CNN', 'ResNet', 'EfficientNet', 'ConvNeXt', 'ViT']):
     from backend.inference import predict
     content = bytearray()
     async for chunk in request.stream():
@@ -133,3 +130,31 @@ def forecast_temperature(request: TemperatureRequest):
         return temperature.forecast(request.model)
     except (OSError, ValueError) as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+from backend import exploration
+from fastapi.responses import Response
+
+@app.get('/api/exploration')
+def explore_dataset(dataset: Literal['casting', 'temperature']):
+    try:
+        return exploration.casting() if dataset == 'casting' else exploration.temperatures()
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, f'Cannot explore dataset: {exc}') from exc
+
+@app.get('/api/exploration/image')
+def exploration_image(split: Literal['train', 'test'], label: Literal['def_front', 'ok_front'], index: int = Query(ge=0, le=2)):
+    return Response(exploration.thumbnail(split, label, index), media_type='image/png')
+
+
+@app.get('/api/metrics')
+def model_metrics():
+    from backend.metrics import comparison
+    return comparison()
+
+
+from backend.news_api import router as news_router
+app.include_router(news_router)
+
+from backend.scratch import router as scratch_router
+app.include_router(scratch_router)

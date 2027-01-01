@@ -25,3 +25,37 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+
+def train():
+    # Fit the hidden truth tables and the output conjunction together.
+    params = {name: {"weights": [0, 0], "bias": 0}
+              for name in ("hidden_or", "hidden_nand", "output_and")}
+    history = []
+    for epoch in range(1, 101):
+        mistakes = 0
+        for a in (0, 1):
+            for b in (0, 1):
+                u, v = int(a or b), int(not (a and b))
+                for name, x, y, target in (("hidden_or", a, b, u),
+                                            ("hidden_nand", a, b, v),
+                                            ("output_and", u, v, u*v)):
+                    neuron = params[name]
+                    w = neuron["weights"]
+                    delta = target - step(x*w[0] + y*w[1] + neuron["bias"])
+                    mistakes += abs(delta)
+                    w[0] += delta*x
+                    w[1] += delta*y
+                    neuron["bias"] += delta
+        history.append({"epoch": epoch, "mistakes": mistakes})
+        if not mistakes:
+            break
+
+    def forward(a, b):
+        def activate(name, x, y):
+            p = params[name]
+            return step(x*p["weights"][0] + y*p["weights"][1] + p["bias"])
+        return activate("output_and", activate("hidden_or", a, b),
+                        activate("hidden_nand", a, b))
+
+    return forward, params, history

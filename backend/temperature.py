@@ -1,15 +1,15 @@
-"""Chronological next-day forecasting with train-only scaling and saved metrics."""
+"""Chronological next-day forecasting with train-only scaling and session metrics."""
 from pathlib import Path
 from datetime import datetime, timedelta
 import csv
 import hashlib
-import json
 import math
 import threading
+from backend.run_metadata import new_run, timestamp
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'temperatureDATASET.csv'
-OUTPUT = ROOT / 'backend/temperature_checkpoints'
+models = {}
 KINDS = ('SimpleRNN', 'LSTM', 'GRU')
 LOOKBACK = 14
 EPOCHS = 30
@@ -34,8 +34,7 @@ def status(kind):
     with lock:
         result = states.get(kind)
         if result is None:
-            path = OUTPUT / f'{kind.lower()}.json'
-            result = json.loads(path.read_text()) if path.exists() else {'model': kind, 'status': 'idle', 'history': []}
+            result = {'model': kind, 'status': 'idle', 'history': []}
         result = {**result, 'history': list(result.get('history', [])), 'active_model': active_model}
     dates, values, digest = dataset()
     if result.get('dataset_hash') and result['dataset_hash'] != digest and result['status'] != 'training':
@@ -53,7 +52,9 @@ def train(kind):
         import numpy as np
         from backend.models.temperature_models import TemperatureModel
         torch.set_num_threads(2)
-        torch.manual_seed(42)
+        with lock:
+            metadata = {key: states[kind][key] for key in ('run_id', 'seed', 'started_at')}
+        torch.manual_seed(metadata['seed'])
         dates, values, digest = dataset()
         train_end, val_end = int(len(values)*.7), int(len(values)*.85)
         mean, std = float(np.mean(values[:train_end])), float(np.std(values[:train_end]))
@@ -102,21 +103,14 @@ def train(kind):
             mae = (predictions-actual).abs().mean().item()
             rmse = ((predictions-actual).square().mean().sqrt()).item()
         baseline_mae = sum(abs(values[i]-values[i-1]) for i in test_indices)/len(test_indices)
-        report = {'model': kind, 'status': 'completed', 'dataset_hash': digest, 'history': states[kind]['history'],
+        report = {**metadata, 'completed_at': timestamp(), 'model': kind, 'status': 'completed', 'dataset_hash': digest, 'history': states[kind]['history'],
                   'best_epoch': best_epoch, 'test_mae': mae, 'test_rmse': rmse, 'baseline_mae': baseline_mae,
                   'splits': {'train': len(y), 'validation': len(vy), 'test': len(ty)},
                   'test_predictions': [{'date': dates[i].isoformat(), 'actual': values[i], 'predicted': float(p)}
                                        for i,p in zip(test_indices[-90:],predictions[-90:])]}
-        OUTPUT.mkdir(exist_ok=True)
-        checkpoint = {'state_dict': best_weights, 'model': kind, 'mean': mean, 'std': std,
-                      'lookback': LOOKBACK, 'dataset_hash': digest, 'best_epoch': best_epoch}
-        temporary = OUTPUT / f'{kind.lower()}.pt.tmp'
-        torch.save(checkpoint, temporary)
-        temporary.replace(OUTPUT / f'{kind.lower()}.pt')
-        temporary = OUTPUT / f'{kind.lower()}.json.tmp'
-        temporary.write_text(json.dumps(report, indent=2))
-        temporary.replace(OUTPUT / f'{kind.lower()}.json')
+        model.zero_grad(set_to_none=True)
         with lock:
+            models[kind] = (model, mean, std, digest)
             states[kind] = report
     except Exception as exc:
         with lock:
@@ -128,32 +122,36 @@ def train(kind):
 
 def start(kind):
     global active_model
+    if kind not in KINDS:
+        raise ValueError('Unknown temperature model')
     with lock:
         if active_model is not None:
             return False
+        models.pop(kind, None)
         active_model = kind
-        states[kind] = {'model': kind, 'status': 'training', 'history': []}
+        metadata = new_run(states.get(kind, {}).get('seed'))
+        states[kind] = {'model': kind, 'status': 'training', 'history': [], **metadata}
     threading.Thread(target=train, args=(kind,), daemon=True).start()
     return True
 
 
 def forecast(kind):
     import torch
-    from backend.models.temperature_models import TemperatureModel
     dates, values, digest = dataset()
     result = status(kind)
     if result['status'] != 'completed':
         raise ValueError('Train this model on the current dataset before predicting.')
     if (dates[-1]-dates[-LOOKBACK]).days != LOOKBACK-1:
         raise ValueError('The latest 14 readings must cover consecutive days.')
-    checkpoint = torch.load(OUTPUT / f'{kind.lower()}.pt', map_location='cpu', weights_only=True)
-    if checkpoint['dataset_hash'] != digest:
+    with lock:
+        cached = models.get(kind)
+    if cached is None:
+        raise ValueError('Train this model before predicting.')
+    model, mean, std, trained_digest = cached
+    if trained_digest != digest:
         raise ValueError('Dataset changed. Retrain the model.')
-    model = TemperatureModel(kind)
-    model.load_state_dict(checkpoint['state_dict'])
-    model.eval()
-    x = torch.tensor([[(v-checkpoint['mean'])/checkpoint['std'] for v in values[-LOOKBACK:]]], dtype=torch.float32).unsqueeze(-1)
-    with torch.no_grad():
-        value = model(x).item()*checkpoint['std']+checkpoint['mean']
+    x = torch.tensor([[(v-mean)/std for v in values[-LOOKBACK:]]], dtype=torch.float32).unsqueeze(-1)
+    with torch.inference_mode():
+        value = model(x).item()*std+mean
     return {'model': kind, 'date': (dates[-1]+timedelta(days=1)).isoformat(), 'temperature': value,
             'recent': [{'date': d.isoformat(), 'temperature': v} for d,v in zip(dates[-LOOKBACK:],values[-LOOKBACK:])]}

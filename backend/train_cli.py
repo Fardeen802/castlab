@@ -1,4 +1,4 @@
-"""Run selected models: PYTHONPATH=backend/.deps python3 -m backend.train_cli EfficientNet ConvNet"""
+"""Run selected models: PYTHONPATH=backend/.deps python3 -m backend.train_cli EfficientNet ConvNeXt"""
 import argparse
 import time
 from backend import training

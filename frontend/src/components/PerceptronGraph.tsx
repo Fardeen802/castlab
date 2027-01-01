@@ -47,7 +47,9 @@ export default function PerceptronGraph({ gate, data, rows, a, b }: { gate: stri
       <div className="gate-formulas">{data.nodes.filter(n => n.sum !== undefined).map(node => <p key={node.id}><strong>{node.label}:</strong> z = {data.edges.filter(e => e.target === node.id).map(e => `${Number(e.weight.toFixed(3))} × ${data.nodes.find(n => n.id === e.source)?.value}`).join(' + ')} + ({Number(node.bias?.toFixed(3))}) = {sumLabel(node.sum!)} → output {node.value}</p>)}</div>
       <p>Weight and bias labels are rounded. Activations use full precision; very small weighted sums are shown in scientific notation.</p>
     </section>
-    <section className="results"><h2>Decision boundary graph</h2><p>{gate === 'XOR' ? 'XOR cannot be separated by one straight line. Its OR and NAND hidden neurons create two boundaries; the output combines them.' : 'The line shows w₁ × A + w₂ × B + bias = 0. The coloured regions show the perceptron’s output.'}</p>
+    <section className="results">
+      <h2>Decision boundary graph</h2>
+   
       <div className="decision-layout"><svg className="decision-graph" viewBox="0 0 440 405" role="img" aria-label={`${gate} decision regions with binary truth-table points; selected input ${a}, ${b}`}>
         {decision.values.flatMap((row,y) => row.map((value,x) => <rect key={`${x}-${y}`} x={65+x*310/decision.size} y={35+(decision.size-y-1)*310/decision.size} width={310/decision.size+.2} height={310/decision.size+.2} fill={value ? '#ded7fa' : '#eef3f5'}/>))}
         <rect x="65" y="35" width="310" height="310" fill="none" stroke="#c7cfdd"/>
@@ -58,7 +60,8 @@ export default function PerceptronGraph({ gate, data, rows, a, b }: { gate: stri
         {[0,1].map(tick => <g key={tick}><text x={scale(tick)} y="365" textAnchor="middle">{tick}</text><text x="49" y={scaleY(tick)+4} textAnchor="end">{tick}</text></g>)}
         {rows.map(row => <g key={`${row.a}-${row.b}`}>{row.a === a && row.b === b && <circle cx={scale(row.a)} cy={scaleY(row.b)} r="16" fill="none" stroke="#e58b2d" strokeWidth="3"/>}<circle cx={scale(row.a)} cy={scaleY(row.b)} r="10" fill={row.output ? '#6c59d2' : '#657286'} stroke="white" strokeWidth="2"/><text x={scale(row.a)} y={scaleY(row.b)-22} textAnchor="middle">({row.a}, {row.b}) → {row.output}</text></g>)}
         <text x="220" y="392" textAnchor="middle">Input A</text><text x="17" y="190" transform="rotate(-90 17 190)" textAnchor="middle">Input B</text>
-      </svg><div className="decision-key"><p><span className="legend-swatch output-zero"/> Output 0</p><p><span className="legend-swatch output-one"/> Output 1</p><p><span className="legend-swatch selected-point"/> Selected inputs</p>{decision.boundaries.map((boundary,i) => <p key={boundary.label} style={{color:i ? '#b76d27' : '#6c59d2'}}>{i ? '┄' : '━'} {boundary.label}</p>)}<p>Gate inputs are binary. The background extends the same weighted-sum rules to continuous values for illustration.</p></div></div>
+      </svg><div className="decision-key"><p><span className="legend-swatch output-zero"/> Output 0</p><p><span className="legend-swatch output-one"/> Output 1</p><p><span className="legend-swatch selected-point"/> Selected inputs</p>{decision.boundaries.map((boundary,i) => <p key={boundary.label} style={{color:i ? '#b76d27' : '#6c59d2'}}>{i ? '┄' : '━'} {boundary.label}</p>)}
+      </div></div>
     </section>
   </>;
 }
